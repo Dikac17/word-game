@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portmanteau Factory — forge new words from two old ones</title>
+<style>
+  :root {
+    --backdrop: #171310;
+    --panel: #221d18;
+    --edge: #3a3128;
+    --ink: #f6efe3;
+    --muted: #b3a48f;
+    --faint: #7d7263;
+    --amber: #ffb000;
+    --amber-deep: #e07f00;
+    --green: #2fbf71;
+    --yellow: #f0b429;
+    --grey: #575046;
+    --tile-empty: #2c2721;
+    --tile-edge: #4a4238;
+    --danger: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e0b09; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  #viewport { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #stage {
+    position: relative; width: 1280px; height: 720px; flex: none;
+    background: var(--backdrop); overflow: hidden;
+    transform-origin: center center;
+  }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---- HUD ---- */
+  #hud {
+    display: flex; align-items: center; justify-content: space-between;
+    height: 62px; padding: 0 28px;
+    border-bottom: 2px solid var(--edge);
+    font-size: 20px; font-weight: 700; letter-spacing: 0.06em;
+  }
+  #hud .brand { color: var(--amber); }
+  #hud .hud-right { display: flex; gap: 26px; }
+  #hud .num { color: var(--ink); font-variant-numeric: tabular-nums; }
+  #hud .label { color: var(--muted); font-weight: 600; margin-right: 6px; }
+
+  .screen { position: absolute; left: 0; top: 62px; width: 1280px; height: 658px; display: none; }
+  .screen.active { display: block; }
+  .btn {
+    display: inline-block; border: none; cursor: pointer;
+    background: var(--amber); color: #241a05;
+    font: inherit; font-size: 24px; font-weight: 800; letter-spacing: 0.05em;
+    padding: 16px 34px; border-radius: 10px;
+  }
+  .btn:hover { background: #ffc233; }
+  .btn:active { transform: translateY(2px); }
+  .btn.ghost { background: transparent; color: var(--amber); border: 2px solid var(--amber); }
+  .btn.ghost:hover { background: rgba(255, 176, 0, 0.12); }
+
+  /* ---- How-to-play ---- */
+  #screen-howto { padding: 34px 90px 0; text-align: center; }
+  #screen-howto h1 { margin: 0; font-size: 64px; line-height: 1.02; letter-spacing: 0.01em; }
+  #screen-howto h1 .forge { color: var(--amber); }
+  #screen-howto .tagline { margin: 10px 0 0; font-size: 24px; color: var(--muted); font-weight: 600; }
+  #screen-howto .rules {
+    display: flex; gap: 18px; margin: 26px 0 0; text-align: left;
+  }
+  #screen-howto .rule {
+    flex: 1; background: var(--panel); border: 2px solid var(--edge);
+    border-radius: 12px; padding: 16px 18px;
+  }
+  #screen-howto .rule b { display: block; font-size: 21px; margin-bottom: 6px; color: var(--amber); }
+  #screen-howto .rule span { font-size: 18px; line-height: 1.35; color: var(--ink); }
+  #screen-howto .example { margin-top: 24px; }
+  #screen-howto .example .clue { font-size: 30px; font-weight: 800; letter-spacing: 0.04em; }
+  #screen-howto .example .clue .plus { color: var(--amber); padding: 0 10px; }
+  #screen-howto .example .clue .eq { color: var(--amber); padding: 0 10px; }
+  #screen-howto .legend { margin-top: 14px; font-size: 18px; color: var(--muted); display: flex; gap: 26px; justify-content: center; }
+  #screen-howto .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; vertical-align: -3px; margin-right: 7px; }
+  #screen-howto .controls { margin-top: 16px; font-size: 19px; color: var(--muted); }
+  #screen-howto .controls b { color: var(--ink); }
+  #screen-howto .start-row { margin-top: 22px; }
+
+  /* ---- Tiles (shared by how-to example and the guess grid) ---- */
+  .tiles { display: inline-flex; gap: 7px; vertical-align: middle; }
+  .tile {
+    width: 52px; height: 56px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 32px; font-weight: 800; border-radius: 8px;
+    background: var(--tile-empty); border: 2px solid var(--tile-edge); color: var(--ink);
+  }
+  .tile.filled { border-color: var(--muted); }
+  .tile.hit { background: var(--green); border-color: var(--green); color: #0d2b1a; }
+  .tile.present { background: var(--yellow); border-color: var(--yellow); color: #33270a; }
+  .tile.miss { background: var(--grey); border-color: var(--grey); color: #cfc6b8; }
+  .tile.current { border-color: var(--amber); }
+
+  /* ---- Play ---- */
+  #screen-play { padding: 18px 90px 0; }
+  .clue-panel { text-align: center; }
+  .clue-panel .forge-label { font-size: 17px; font-weight: 800; letter-spacing: 0.22em; color: var(--faint); }
+  .clue-panel .clue-words { margin-top: 6px; font-size: 42px; font-weight: 800; letter-spacing: 0.03em; }
+  .clue-panel .clue-words .plus { color: var(--amber); padding: 0 14px; }
+  .clue-panel .clue-words .eq { color: var(--amber); padding: 0 14px; }
+  .clue-panel .hint { margin-top: 6px; font-size: 21px; color: var(--muted); font-style: italic; }
+  .guess-grid { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .guess-row { display: flex; gap: 7px; }
+  #message {
+    margin-top: 14px; text-align: center; font-size: 21px; font-weight: 700; min-height: 26px;
+  }
+  #message.good { color: var(--green); }
+  #message.warn { color: var(--yellow); }
+  #message.bad { color: var(--danger); }
+  #message.info { color: var(--muted); }
+  .banner { margin-top: 6px; text-align: center; min-height: 56px; }
+  .banner .big { font-size: 28px; font-weight: 800; color: var(--green); }
+  .banner .btn { padding: 10px 26px; font-size: 20px; margin-top: 8px; }
+  .banner .big.bad { color: var(--danger); }
+  #keyboard { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+  .key-row { display: flex; gap: 7px; }
+  .key {
+    min-width: 52px; height: 52px; padding: 0 12px; border: none; border-radius: 8px; cursor: pointer;
+    background: var(--tile-empty); border: 2px solid var(--tile-edge); color: var(--ink);
+    font: inherit; font-size: 21px; font-weight: 800;
+  }
+  .key:hover { border-color: var(--muted); }
+  .key:active { transform: translateY(2px); }
+  .key.wide { min-width: 84px; font-size: 17px; color: var(--muted); }
+  .key.hit { background: var(--green); border-color: var(--green); color: #0d2b1a; }
+  .key.present { background: var(--yellow); border-color: var(--yellow); color: #33270a; }
+  .key.miss { background: var(--grey); border-color: var(--grey); color: #cfc6b8; }
+
+  /* ---- End ---- */
+  #screen-end { padding: 30px 90px 0; text-align: center; }
+  #screen-end h2 { margin: 0; font-size: 52px; }
+  #screen-end .final-score { margin-top: 8px; font-size: 30px; font-weight: 800; }
+  #screen-end .final-score .num { color: var(--amber); font-size: 44px; }
+  #screen-end .best-line { margin-top: 4px; font-size: 20px; color: var(--muted); font-weight: 700; }
+  #screen-end .new-best {
+    display: inline-block; margin-top: 10px; background: var(--green); color: #0d2b1a;
+    font-size: 19px; font-weight: 800; padding: 5px 16px; border-radius: 20px; letter-spacing: 0.05em;
+  }
+  #forged-list {
+    margin: 22px auto 0; width: 980px; display: grid; grid-template-columns: 1fr 1fr;
+    gap: 9px 22px; text-align: left;
+  }
+  #forged-list .forged {
+    background: var(--panel); border: 2px solid var(--edge); border-radius: 10px;
+    padding: 10px 16px; font-size: 20px; font-weight: 700;
+    display: flex; justify-content: space-between; gap: 12px;
+  }
+  #forged-list .forged .pts { color: var(--amber); white-space: nowrap; }
+  #forged-list .forged.missed { opacity: 0.62; }
+  #forged-list .forged.missed .pts { color: var(--danger); }
+  #screen-end .again-row { margin-top: 24px; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <header id="hud">
+      <div><span class="label">ROUND</span><span class="num" id="hud-round">– / 8</span></div>
+      <div class="brand">PORTMANTEAU FACTORY</div>
+      <div class="hud-right">
+        <div><span class="label">SCORE</span><span class="num" id="hud-score">0</span></div>
+        <div><span class="label">STREAK</span><span class="num" id="hud-streak">×0</span></div>
+        <div><span class="label">BEST</span><span class="num" id="hud-best">0</span></div>
+      </div>
+    </header>
+
+    <section class="screen active" id="screen-howto">
+      <h1>PORTMANTEAU<br><span class="forge">FACTORY</span></h1>
+      <p class="tagline">Forge brand-new words from two old ones — eight rounds, three guesses each.</p>
+      <div class="rules">
+        <div class="rule"><b>1 · READ THE CLUES</b><span>Two words and a hint name the word you must forge.</span></div>
+        <div class="rule"><b>2 · TYPE THE BLEND</b><span>Blend the clues into one word. Every guess is scored letter by letter.</span></div>
+        <div class="rule"><b>3 · FORGE IT FAST</b><span>Fewer guesses and quicker forging earn more points. Streaks multiply them.</span></div>
+      </div>
+      <div class="example">
+        <div class="clue"><span>SMOKE</span><span class="plus">+</span><span>FOG</span><span class="eq">=</span><span class="tiles" id="example-tiles"></span></div>
+        <div class="legend">
+          <span><i style="background:var(--green)"></i>right letter, right place</span>
+          <span><i style="background:var(--yellow)"></i>in the word, wrong place</span>
+          <span><i style="background:var(--grey)"></i>not in the word</span>
+        </div>
+      </div>
+      <p class="controls">Type with your keyboard, or tap the keys below. <b>Enter</b> submits a guess, <b>Backspace</b> erases a letter.</p>
+      <div class="start-row"><button class="btn" id="btn-start">START FORGING</button></div>
+    </section>
+
+    <section class="screen" id="screen-play">
+      <div class="clue-panel">
+        <div class="forge-label">FORGE A NEW WORD</div>
+        <div class="clue-words"><span id="clue-a"></span><span class="plus">+</span><span id="clue-b"></span><span class="eq">=</span><span id="clue-slots">?</span></div>
+        <div class="hint" id="clue-hint"></div>
+      </div>
+      <div class="guess-grid" id="guess-grid"></div>
+      <div id="message" class="info"></div>
+      <div class="banner" id="banner"></div>
+      <div id="keyboard"></div>
+    </section>
+
+    <section class="screen" id="screen-end">
+      <h2 id="end-title">FACTORY COMPLETE</h2>
+      <div class="final-score">FINAL SCORE <span class="num" id="end-score">0</span></div>
+      <div class="best-line" id="end-best"></div>
+      <div id="end-new-best"></div>
+      <div id="forged-list"></div>
+      <div class="again-row"><button class="btn" id="btn-again">PLAY AGAIN</button></div>
+    </section>
+
+    <p id="status" role="status" aria-live="polite"></p>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
